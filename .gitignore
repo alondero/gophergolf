@@ -1,0 +1,29 @@
+# Original game files and anything derived from them: supplied by each user, never committed
+GopherGolf_3.11.sit
+*.sit
+*.rsrc
+build/
+gophergolf.exe
+GopherGolfData/
+MacRogueData/
+extracted/
+work/
+
+# Downloaded third-party tool (fetched by tools/fetch_unar.py)
+tools/unar/
+
+# Local environment and tooling
+.venv/
+__pycache__/
+*.pyc
+.claude/
+.opencode/
+strings*.txt
+CLAUDE.local.md
+
+# Buildmesh worktrees (local inputs are copied in via .worktreeinclude)
+.worktrees/
+.devin/hooks.v1.json
+.devin/mcp_config.local.json
+bash.exe.stackdump
+*.stackdump
