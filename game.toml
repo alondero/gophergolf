@@ -1,0 +1,23 @@
+# GopherGolf 3.11 (PowerPC). Build with:  python -m centris build .
+[game]
+name = "GopherGolf"
+exe = "gophergolf"
+data_dir = "GopherGolfData"
+default_save = "GopherGolf.save"
+
+[source]
+# Your own copy of the game: the original StuffIt archive.
+archive = "GopherGolf_3.11.sit"
+app = "GopherGolf"
+
+# The course documents that ship next to the application go into the data folder.
+[[source.files]]
+from = "courses:*"
+to = "courses"
+
+[runtime]
+scale = 2
+controls = "classic"
+backend = "win32"
+hooks = ["hooks.c"]
+init = "gophergolf_init"

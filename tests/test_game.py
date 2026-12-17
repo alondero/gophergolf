@@ -1,67 +1,44 @@
-"""Test suite: PPC decoder/PEF checks, runtime unit tests and headless/windowed game runs.
+"""GopherGolf: recompiler checks and scripted runs of the real game.
 
-    python -m unittest discover -s tests -v
+    python -m unittest discover -s tests -p test_game.py -v    (from the repository root)
 """
 import os
-import shutil
 import struct
 import subprocess
-import sys
-import tempfile
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "recomp"))
+from centris.ppc.decode import decode
+from centris.testing import Harness, PpcRecompilerChecks, crop, pixel_counts, read_window_dump
 
-import build  # noqa: E402
-
-def read_file(path, mode="rb"):
-    with open(path, mode) as f:
-        return f.read()
-
-PEF_FILE = os.path.join(ROOT, "build", "GopherGolf.pef")
-RSRC = os.path.join(ROOT, "build", "GopherGolf.rsrc")
-EXE = os.path.join(ROOT, "gophergolf.exe")
-UNIT_EXE = os.path.join(ROOT, "build", "unit_tests.exe")
-TEST_BUILD = os.path.join(ROOT, "build", "test_runs")
+H = Harness(__file__)
+ROOT = H.root
+EXE = H.exe
+TEST_BUILD = os.path.join(H.build_dir, "test_runs")
 
 # Shared scripted path through the startup screens into the names dialog and a course.
 PRELUDE = [
     "wait 5",          # startup dialogs
     "click 424 303",   # initial color-depth dialog OK
-    "wait 250",        # title screen
+    "wait 750",        # title screen: its progress bar runs for about 700 ticks
     "mousedown 320 300", "wait 5", "mouseup", "wait 5",  # click title screen
     "click 364 429",   # Order Form Cancel
     "wait 50",
 ]
-OPEN_COURSE = PRELUDE + ["cmd o", "wait 100"]
-PRACTICE = OPEN_COURSE + ["click 312 303", "wait 50"]
+OPEN_COURSE = PRELUDE + ["cmd o", "wait 800"]
+PRACTICE = OPEN_COURSE + ["click 312 303", "wait 400"]
 
 
 def fresh_dir(name):
-    path = os.path.join(TEST_BUILD, name)
-    shutil.rmtree(path, ignore_errors=True)
-    os.makedirs(path)
+    """A new data folder for one test, with the game's course files installed."""
+    from centris import extract
+    path = H.fresh_dir(os.path.join("test_runs", name))
+    extract.copy_data_files(H.game, path)
     return path
 
 
-def script_path(name):
+def run_script(name, lines, timeout=45, data_dir=None, **kw):
     os.makedirs(TEST_BUILD, exist_ok=True)
-    return os.path.join(TEST_BUILD, name + ".txt")
-
-
-def run_script(name, lines, timeout=45, data_dir=None, headless=True, extra_args=()):
-    path = script_path(name)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    args = [EXE] + (["--headless"] if headless else [])
-    args += ["--script", path]
-    if data_dir:
-        os.makedirs(data_dir, exist_ok=True)
-        args += ["--data-dir", data_dir]
-    args += list(extra_args)
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+    return H.run_script(os.path.join("test_runs", name + ".txt"), lines, timeout=timeout, data_dir=data_dir, **kw)
 
 
 def shot_path(name):
@@ -69,90 +46,35 @@ def shot_path(name):
     return os.path.join(TEST_BUILD, name + ".bmp")
 
 
-def read_bmp(path):
-    with open(path, "rb") as f:
-        data = f.read()
-    off = struct.unpack_from("<I", data, 10)[0]
-    w, h = struct.unpack_from("<ii", data, 18)
-    return w, abs(h), data[off:]
+class RecompilerTest(PpcRecompilerChecks, unittest.TestCase):
+    H = H
 
-
-def pixel_counts(path, left=0, top=0, right=None, bottom=None):
-    """Colour histogram (as 0xRRGGBB) of a screen rectangle of a 24-bit bottom-up screenshot."""
-    w, h, px = read_bmp(path)
-    if right is None:
-        right = w
-    if bottom is None:
-        bottom = h
-    stride = (w * 3 + 3) & ~3
-    counts = {}
-    for y in range(top, bottom):
-        row = (h - 1 - y) * stride
-        for x in range(left, right):
-            b, g, r = px[row + x * 3:row + x * 3 + 3]
-            c = (r << 16) | (g << 8) | b
-            counts[c] = counts.get(c, 0) + 1
-    return counts
-
-
-def crop(path, left, top, right, bottom):
-    """The pixels of a screen rectangle, row by row, for comparing screenshots."""
-    w, h, px = read_bmp(path)
-    stride = (w * 3 + 3) & ~3
-    return b"".join(px[(h - 1 - y) * stride + left * 3:(h - 1 - y) * stride + right * 3]
-                    for y in range(top, bottom))
-
-
-def read_window_dump(path):
-    with open(path, encoding="utf-8") as f:
-        return [dict(field.split("=", 1) for field in line.rstrip("\n").split("|"))
-                for line in f if line.strip()]
-
-
-class DecoderTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        build.ensure_inputs()
-
-    def test_pef_analysis_counts_and_all_code_decodes(self):
-        from analyze import Analysis
-        from pef import PEF
-        from ppc import decode
-        pef = PEF(read_file(PEF_FILE))
-        an = Analysis(pef)
+    def test_pef_analysis_counts(self):
+        an = self.an
         self.assertEqual(len(an.functions), 423)
         self.assertEqual(len(an.import_names), 256)
         self.assertEqual(len(an.switches), 18)
         self.assertEqual(an.tvector_stub, 0x3C434)
-        insns = [i for f in an.functions for i in f["insns"]]
-        self.assertEqual(len(insns), 60173)
+        self.assertEqual(an.toc_offset, 0xDCC)
+        self.assertEqual(sum(len(f["insns"]) for f in an.functions), 60173)
         errors = []
         for f in an.functions:
             if f["insns"][-1].addr + 4 != f["end"]:
                 errors.append(hex(f["entry"]))
             for ins in f["insns"]:
-                if not ins.op:
-                    errors.append(f"{ins.addr:x}: undecoded")
                 word = struct.unpack(">I", an.code[ins.addr:ins.addr + 4])[0]
                 if decode(ins.addr, word).op != ins.op:
                     errors.append(f"{ins.addr:x}: unstable decode")
         self.assertEqual(errors[:20], [])
 
-    def test_capstone_agrees_on_decodable_code(self):
-        import capstone
-        from analyze import Analysis
-        from ppc import decode
-        from pef import PEF
-        an = Analysis(PEF(read_file(PEF_FILE)))
-        md = capstone.Cs(capstone.CS_ARCH_PPC, capstone.CS_MODE_32 | capstone.CS_MODE_BIG_ENDIAN)
-        dis = list(md.disasm(an.code[:an.code_end], 0))
-        # Capstone 5 stops at an FPU word the game's compiler emitted; our decoder handles
-        # the whole code section. Every instruction capstone does decode must be in our map.
-        self.assertGreater(len(dis), 10000)
-        missing = [i.address for i in dis if i.address not in an.insns]
-        self.assertEqual(missing[:10], [])
-        self.assertTrue(all(i.size == 4 and i.mnemonic != "invalid" for i in dis))
-        # Spot-check explicit field decoding for representative words.
+    def test_import_slots_come_from_the_relocations(self):
+        base = self.an.layout.DATA_BASE
+        self.assertEqual(len(self.an.import_slots), 256)
+        self.assertEqual(sorted(self.an.import_slots.values()), list(range(256)))
+        self.assertTrue(all(base <= slot < base + len(self.an.data) for slot in self.an.import_slots))
+        self.assertEqual(len(self.an.glue), 256)
+
+    def test_field_decoding_of_representative_words(self):
         self.assertEqual(decode(0, 0x7C0802A6).op, "mflr")
         self.assertEqual(decode(0, 0x38600001).op, "addi")
         self.assertEqual(decode(0, 0x38600001).simm, 1)
@@ -164,72 +86,35 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(decode(0, 0xFC020040).op, "fcmpo")
         self.assertEqual(decode(0, 0xFC200828).op, "fsub")
 
-    def test_every_import_has_a_runtime_dispatch_case(self):
-        from analyze import Analysis
-        from pef import PEF
-        an = Analysis(PEF(read_file(PEF_FILE)))
-        src = read_file(os.path.join(ROOT, "runtime", "ppc_traps.c"), "r")
-        missing = [f"{i}:{name}" for i, name in enumerate(an.import_names)
-                   if f"case {i}:" not in src]
-        self.assertEqual(missing, [])
 
-
-class SupportTest(unittest.TestCase):
-    def test_copy_courses_populates_data_dir(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            courses = os.path.join(tmp, "build", "courses")
-            data = os.path.join(tmp, "data", "courses")
-            os.makedirs(courses)
-            with open(os.path.join(courses, "Course 1(9_)"), "wb") as f:
-                f.write(b"course-data")
-            build.copy_courses(courses, data)
-            with open(os.path.join(data, "Course 1(9_)"), "rb") as f:
-                self.assertEqual(f.read(), b"course-data")
-
-    def test_ensure_inputs_reuses_build_dir_and_copies_courses(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            bdir = os.path.join(tmp, "build")
-            os.makedirs(os.path.join(bdir, "courses"))
-            for name in ("GopherGolf.pef", "GopherGolf.rsrc"):
-                open(os.path.join(bdir, name), "wb").close()
-            with open(os.path.join(bdir, "courses", "Course 2(9_)"), "wb") as f:
-                f.write(b"abc")
-            data = os.path.join(tmp, "data")
-            build.ensure_inputs(source=os.path.join(tmp, "missing.sit"), build_dir=bdir, data_dir=data)
-            self.assertTrue(os.path.exists(os.path.join(data, "Course 2(9_)")))
-
-    def test_missing_archive_explains_what_to_provide(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(SystemExit) as cm:
-                build.ensure_inputs(source=os.path.join(tmp, "nope.sit"), build_dir=os.path.join(tmp, "b"),
-                                    data_dir=os.path.join(tmp, "d"))
-            self.assertIn("GopherGolf_3.11.sit", str(cm.exception))
-            self.assertIn("--source", str(cm.exception))
-
-    def test_extract_archive_finds_pef_rsrc_and_courses(self):
-        from extract import extract_archive
-        pef, rsrc, courses = extract_archive(build.ARCHIVE)
-        self.assertTrue(pef.startswith(b"Joy!peffpwpc"))
-        self.assertTrue(rsrc[:4] != b"\x00\x05\x16\x07" and len(rsrc) > 100000)
+class ExtractionTest(unittest.TestCase):
+    def test_application_and_courses_are_extracted(self):
+        rsrc_path, data_path = H.require_source()
+        with open(data_path, "rb") as f:
+            self.assertTrue(f.read(12).startswith(b"Joy!peffpwpc"))
+        self.assertGreater(os.path.getsize(rsrc_path), 100000)
+        courses = os.listdir(os.path.join(H.build_dir, "files", "courses"))
         self.assertIn("Course 1(9_)", courses)
         self.assertGreaterEqual(len(courses), 5)
 
 
 class RuntimeUnitTest(unittest.TestCase):
+    """C tests of the runtime, linked with this game's recompiled code and resources."""
+
     @classmethod
     def setUpClass(cls):
-        build.build(exe=UNIT_EXE, main_src=os.path.join(ROOT, "tests", "unit_main.c"))
+        cls.exe = H.build_unit(os.path.join(ROOT, "tests", "unit_main.c"))
 
     def test_unit_suite(self):
-        r = subprocess.run([UNIT_EXE], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        r = subprocess.run([self.exe], capture_output=True, text=True, timeout=60, cwd=ROOT)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertRegex(r.stderr, r"\d+ checks, 0 failures", "the suite stopped before its summary")
 
 
 class GameTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        build.build()
+        H.build()
 
     def assert_no_errors(self, r):
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
@@ -241,8 +126,8 @@ class GameTest(unittest.TestCase):
         order = shot_path("order")
         main = shot_path("main")
         r = run_script("flow", [
-            "wait 5", "click 424 303", "wait 250", f"screenshot {title}",
-            "mousedown 320 300", "wait 5", "mouseup", "wait 10", f"screenshot {order}",
+            "wait 5", "click 424 303", "wait 750", f"screenshot {title}",
+            "mousedown 320 300", "wait 5", "mouseup", "wait 80", f"screenshot {order}",
             "click 364 429", "wait 50", f"screenshot {main}", "quit",
         ], data_dir=fresh_dir("flow"))
         self.assert_no_errors(r)
@@ -267,9 +152,9 @@ class GameTest(unittest.TestCase):
         game2 = shot_path("game2")
         r = run_script("play", OPEN_COURSE + [
             f"screenshot {names}",
-            "click 312 303", "wait 50", f"screenshot {game0}",
-            "keydown space", "wait 30", "keyup space", "wait 250", f"screenshot {game1}",
-            "menu 132 1", "wait 100", f"screenshot {game2}", "quit",
+            "click 312 303", "wait 400", f"screenshot {game0}",
+            "keydown space", "wait 240", "keyup space", "wait 2000", f"screenshot {game1}",
+            "menu 132 1", "wait 800", f"screenshot {game2}", "quit",
         ], data_dir=fresh_dir("play"))
         self.assert_no_errors(r)
         # Course selection dialog has a white panel and visible label text.
@@ -294,9 +179,9 @@ class GameTest(unittest.TestCase):
         after = shot_path("pref_after")
         reopened = shot_path("pref_reopened")
         r = run_script("prefs1", PRACTICE + [
-            "menu 132 3", "wait 30", f"screenshot {before}",
-            "click 253 205", "wait 10", "screenshot build/test_runs/pref_toggled.bmp",
-            "click 366 332", "wait 40", "menu 132 3", "wait 30", f"screenshot {after}", "quit",
+            "menu 132 3", "wait 240", f"screenshot {before}",
+            "click 253 205", "wait 80", "screenshot build/test_runs/pref_toggled.bmp",
+            "click 366 332", "wait 320", "menu 132 3", "wait 240", f"screenshot {after}", "quit",
         ], data_dir=data)
         self.assert_no_errors(r)
         box = (245, 196, 265, 214)
@@ -304,7 +189,7 @@ class GameTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(data, "xg")))
         # A second process sees the saved preference.
         r = run_script("prefs2", PRACTICE + [
-            "menu 132 3", "wait 30", f"screenshot {reopened}", "quit",
+            "menu 132 3", "wait 240", f"screenshot {reopened}", "quit",
         ], data_dir=data)
         self.assert_no_errors(r)
         self.assertEqual(crop(after, *box), crop(reopened, *box))
@@ -315,10 +200,10 @@ class GameTest(unittest.TestCase):
         edited = shot_path("ctl_edited")
         reopened = shot_path("ctl_reopened")
         r = run_script("controls1", PRACTICE + [
-            "menu 132 4", "wait 30", f"screenshot {before}",
-            "click 318 163", "wait 20", f"screenshot build/test_runs/ctl_focus.bmp",
-            "key w", "wait 20", f"screenshot {edited}",
-            "click 392 378", "wait 40", "menu 132 4", "wait 30", f"screenshot {reopened}", "quit",
+            "menu 132 4", "wait 240", f"screenshot {before}",
+            "click 318 163", "wait 160", "screenshot build/test_runs/ctl_focus.bmp",
+            "key w", "wait 160", f"screenshot {edited}",
+            "click 392 378", "wait 320", "menu 132 4", "wait 240", f"screenshot {reopened}", "quit",
         ], data_dir=data)
         self.assert_no_errors(r)
         field = (285, 145, 360, 180)
@@ -327,11 +212,11 @@ class GameTest(unittest.TestCase):
 
     def test_auxiliary_dialogs_and_editor_render(self):
         cases = {
-            "gopher": ["menu 132 5", "wait 30"],
-            "par": ["menu 133 3", "wait 30"],
-            "maxstrokes": ["menu 133 1", "wait 30"],
-            "leaderboard": ["menu 132 7", "wait 30"],
-            "order": ["menu 132 11", "wait 30"],
+            "gopher": ["menu 132 5", "wait 240"],
+            "par": ["menu 133 3", "wait 240"],
+            "maxstrokes": ["menu 133 1", "wait 240"],
+            "leaderboard": ["menu 132 7", "wait 240"],
+            "order": ["menu 132 11", "wait 240"],
         }
         for name, steps in cases.items():
             with self.subTest(dialog=name):
@@ -344,8 +229,8 @@ class GameTest(unittest.TestCase):
         # Enter the shareware course editor (two OK notices) and check the PICT v1 icon palette.
         ed = shot_path("editor")
         r = run_script("editor_flow", PRACTICE + [
-            "menu 129 7", "wait 30", "click 424 304", "wait 60", "click 314 304", "wait 120",
-            "menu 134 1", "wait 30", f"screenshot {ed}", "quit",
+            "menu 129 7", "wait 240", "click 424 304", "wait 480", "click 314 304", "wait 960",
+            "menu 134 1", "wait 240", f"screenshot {ed}", "quit",
         ], data_dir=fresh_dir("editor"))
         self.assert_no_errors(r)
         palette = pixel_counts(ed, 480, 50, 600, 300)
@@ -376,7 +261,8 @@ class GameTest(unittest.TestCase):
         self.assertTrue(os.path.exists(shot))
 
     def test_executable_is_windows_gui_subsystem(self):
-        pe = read_file(EXE)[:4096]
+        with open(EXE, "rb") as f:
+            pe = f.read(4096)
         header = struct.unpack_from("<I", pe, 0x3C)[0]
         subsystem = struct.unpack_from("<H", pe, header + 0x5C)[0]
         self.assertEqual(subsystem, 2, "gophergolf.exe is a console program, not a Windows GUI one")

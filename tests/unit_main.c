@@ -240,9 +240,42 @@ static void test_numbers_and_strings(void) {
     CHECK((int32_t)ppc.r[3] == -5551);
 }
 
+/* A Pascal routine with nine arguments, like NewControl: the ninth comes from the caller's stack
+ * frame, not from a register, and the last argument is on top of the 68k stack. */
+static uint32_t seen[9];
+static void t_NineArgs(uint32_t op) {
+    (void)op;
+    seen[8] = pop_l();
+    for (int i = 7; i >= 3; i--) seen[i] = (uint16_t)pop_w();
+    for (int i = 2; i >= 0; i--) seen[i] = pop_l();
+    ret_l(0xCAFE0009u);
+}
+
+static void test_bridge_passes_arguments_beyond_the_eighth(void) {
+    uint32_t saved_r1 = ppc.r[1], saved_a7 = cpu.a[7];
+    for (int i = 0; i < 8; i++) ppc.r[3 + i] = 0x100u + (uint32_t)i;
+    ppc.r[11] = 0xBAD0BAD0u;
+    WR32(ppc.r[1] + 24 + 4 * 8, 0x12345678u);
+    ppc_bridge(t_NineArgs, "LLLWWWWWL", 'L');
+    CHECK(ppc.r[3] == 0xCAFE0009u);
+    CHECK(seen[0] == 0x100u && seen[2] == 0x102u && seen[3] == 0x103u && seen[7] == 0x107u);
+    CHECK(seen[8] == 0x12345678u);
+    CHECK(ppc.r[1] == saved_r1 && cpu.a[7] == saved_a7);
+}
+
+static void test_imports_are_bound_by_name(void) {
+    CHECK(ppc_import_is_bound("NewControl"));
+    CHECK(ppc_import_is_bound("sqrt"));
+    CHECK(!ppc_import_is_bound("NoSuchToolboxCall"));
+    ppc_import_bridge("NoSuchToolboxCall", t_NineArgs, "LLLWWWWWL", 'L');
+    CHECK(ppc_import_is_bound("NoSuchToolboxCall"));
+}
+
 int main(void) {
     rt_init(true, 1, NULL);
     test_ppc_helpers();
+    test_bridge_passes_arguments_beyond_the_eighth();
+    test_imports_are_bound_by_name();
     test_regions();
     test_resources();
     test_copymask_explicit_destination();
