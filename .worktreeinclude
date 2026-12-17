@@ -2,6 +2,5 @@
 # Buildmesh treats each non-comment line as a literal repository-root-relative
 # file or directory path (not a gitignore pattern); missing paths are skipped.
 GopherGolf_3.11.sit
-.venv
-tools/unar
+game.local.toml
 CLAUDE.local.md

@@ -1,13 +1,15 @@
-# GopherGolf for Windows (static recompilation)
+# GopherGolf for Windows (Centris)
 
-`gophergolf.exe` is GopherGolf 3.11 (Bob Mancarella's classic 1990s Macintosh shareware golf game)
-translated ahead of time into C and linked with a small reimplementation of the classic Mac OS
-Toolbox on top of Win32. No emulator runs at play time: every PowerPC function in the original
-application became a C function.
+GopherGolf 3.11 (Bob Mancarella's classic 1990s Macintosh shareware golf game) is translated ahead
+of time from PowerPC into C and linked with a reimplementation of the classic Mac OS Toolbox on
+top of Win32. No emulator runs at play time: every PowerPC function in the original application
+became a C function.
 
-Unlike MacRogue, GopherGolf's application data fork is a PowerPC PEF (`Joy!peffpwpc`), so this
-project includes a PowerPC PEF parser/decoder and a static PowerPC-to-C recompiler (`recomp/`)
-alongside the Toolbox runtime adapted from MacRogue (`runtime/`).
+The recompiler and Toolbox runtime are [Centris](https://github.com/alondero/centris), a generic
+static recompiler for classic Macintosh programs (68k and PowerPC). This repository keeps only what
+is specific to GopherGolf: its `game.toml` configuration, `hooks.c`, tests and documentation.
+Centris is included as a git submodule at `centris/`, pinned to the version this project is tested
+against.
 
 ## Playing
 
@@ -18,6 +20,7 @@ alongside the Toolbox runtime adapted from MacRogue (`runtime/`).
   panels are owned pop-up/tool windows.
 - Courses are extracted from the archive into `GopherGolfData/courses` next to the executable (or
   under `--data-dir`). Preferences and leader-board data (`xg`) are written in that same folder.
+  Default save files are named `GopherGolf.save`.
 - In windowed mode Open/Save use the normal Windows file dialogs. `--headless` with `--script`
   picks the first extracted course automatically for repeatable tests.
 - The game is the original shareware/demo build: unregistered play allows the first three holes,
@@ -31,93 +34,116 @@ alongside the Toolbox runtime adapted from MacRogue (`runtime/`).
   **Game > Preferences...**, and the course editor opens from **File > Edit Course** (in the
   unregistered demo you can try the editor but cannot save).
 
+Developer options: `--headless` (no window; deterministic virtual time), `--screen WxH`,
+`--data-dir DIR`, `--trace-traps` / `--trace-all` (log Toolbox calls to stderr), `--list-traps`,
+`--script FILE` (script commands: `wait TICKS`, `type TEXT`, `key NAME`, `keydown NAME`,
+`keyup NAME`, `cmd X`, `click X Y`, `mousedown X Y`, `mousemove X Y`, `mouseup`,
+`menu MENUID ITEM`, `close TITLE`, `resize TITLE W H`, `dumpwindows FILE`,
+`screenshot FILE.bmp`, `quit`).
+
 ## Bring your own game files
 
 This repository does not contain GopherGolf. The game is shareware and is not committed here; the
 build needs your own copy of the original GopherGolf 3.11 StuffIt archive:
 
-- `GopherGolf_3.11.sit` in the project folder (the default), or
-- another copy passed with `python build.py --source PATH_TO_ARCHIVE`.
+- `GopherGolf_3.11.sit` in the repository root (the default), or
+- a path named in `game.local.toml` (git-ignored):
+
+      [source]
+      archive = "D:/mac/GopherGolf_3.11.sit"
+
+- or another copy passed to the build with `--source PATH_TO_ARCHIVE`.
 
 The archive contains the PEF application, AppleDouble resource fork, course documents and docs.
-The build extracts them to `build/` and copies the courses into `GopherGolfData/courses`. Game
-files and generated build output are deliberately ignored by Git.
+Centris extracts them into `build/` and copies the courses into `GopherGolfData/courses`. Game
+files, `game.local.toml` and generated build output are ignored by Git.
+
+## Getting started
+
+Needs Windows, Python 3.11 or later, and MinGW-w64 gcc (a free C compiler; found on `PATH`,
+through the `CC` environment variable, or at `C:\ProgramData\mingw64\mingw64\bin`). Run builds and
+tests from PowerShell: gcc fails silently when started from Git Bash.
+
+```powershell
+git clone --recurse-submodules https://github.com/alondero/gophergolf
+cd gophergolf
+python -m venv .venv
+.venv\Scripts\python -m pip install -e centris -r requirements.txt
+```
+
+If the submodule was not cloned with `--recurse-submodules`, run
+`git submodule update --init` first. The editable install points at this checkout's `centris/`
+submodule, so the runtime is compiled from the pinned commit.
+
+## Building
+
+The build extracts the archive, recompiles the PowerPC code to C, and compiles and links it with
+Centris's Toolbox runtime:
+
+    .venv\Scripts\python -m centris build .
+
+Useful options:
+
+    .venv\Scripts\python -m centris build . --clean
+    .venv\Scripts\python -m centris build . --source D:\mac\GopherGolf_3.11.sit
+
+The result is `gophergolf.exe` (a Windows GUI executable) in the repository root, with the course
+documents copied to `GopherGolfData/courses`. Centris downloads The Unarchiver's command-line
+tools for StuffIt archives on first use if they are not already cached in `centris/tools/unar`
+(checked against a SHA-256 checksum).
+
+## Testing
+
+    .venv\Scripts\python -m unittest discover -s tests -p test_game.py -v
+
+The 15 tests in `tests/test_game.py` cover:
+
+- PowerPC recompiler checks: PEF analysis counts and all code decodes, import slots and glue,
+  representative field decoding, functions covering the code section, agreement with capstone,
+  and every imported Toolbox call implemented.
+- Archive extraction: the PowerPC PEF application, resource fork and course documents.
+- The C runtime unit suite in `tests/unit_main.c`, linked with the game's generated code and
+  resources.
+- Scripted headless runs of the real game: startup/title/Order Form/main window rendering; opening
+  and playing a course (course dialog and PICT rendering, swing and Reset); persistent Preferences
+  and Controls edits; auxiliary dialogs (Gopher, Par, Max Strokes, Leader Board, Order Form); and
+  the shareware course editor/PICT v1 icon palette.
+- A windowed run that checks the native main window and menu bar, and a check that the executable
+  is built for the Windows GUI subsystem.
+
+Headless runs use virtual time, so screenshots are reproducible. Windowed tests use the real
+desktop and expect a focusable window.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `centris/` | Git submodule: the generic static recompiler and Toolbox runtime |
+| `game.toml` | GopherGolf's Centris project settings: name, data folder, course files, window settings and hooks |
+| `hooks.c` | GopherGolf-specific headless Open Course choice (lists the five installed courses) |
+| `tests/test_game.py` | Python test suite: recompiler checks, extraction, runtime unit suite and scripted game runs |
+| `tests/unit_main.c` | C unit tests of the PowerPC runtime helpers, QuickDraw/PICT and regions |
+| `requirements.txt` | Python test dependency (`capstone`) |
 
 ## Working in worktrees
 
 - Worktrees are managed with Buildmesh (default location: `.worktrees/<name>` inside this
   checkout, ignored by Git) or with plain `git worktree add`.
 - `.worktreeinclude` lists the local-only inputs a fresh checkout cannot provide:
-  `GopherGolf_3.11.sit`, `.venv`, `tools/unar` and `CLAUDE.local.md`. Buildmesh copies each
-  listed file or directory from the main checkout into a new worktree (missing entries are
-  skipped). Plain `git worktree add` does not copy them: copy them yourself, or build with
-  `python build.py --source <path-to-main-checkout-archive>`.
+  `GopherGolf_3.11.sit`, `game.local.toml` and `CLAUDE.local.md`.
+  Buildmesh copies each listed file or directory from the main checkout into a new worktree
+  (missing entries are skipped). Plain `git worktree add` does not copy them: copy them yourself,
+  or build with `--source <path-to-main-checkout-archive>`.
+- Each new worktree creates its own virtual environment and installs this worktree's submodule
+  (an editable install in another checkout points at that checkout's `centris/`):
+
+      git submodule update --init
+      python -m venv .venv
+      .venv\Scripts\python -m pip install -e centris -r requirements.txt
+
 - Everything derived regenerates per worktree: `build/` (extracted PEF/resource fork, generated
   C, objects, test screenshots), `gophergolf.exe` and `GopherGolfData/` (courses copied from
   the archive at build time; preferences and the `xg` leader-board file stay in that worktree).
   Parallel worktrees therefore never share build output or save data.
 - `.gitattributes` pins LF line endings (CRLF for batch/PowerShell scripts) so parallel
   checkouts on Windows do not produce phantom diffs.
-
-## Building
-
-Needs Python 3.10+ and MinGW-w64 gcc (found on `PATH`, through `CC`, or at
-`C:\ProgramData\mingw64\mingw64\bin`). The build itself uses only the Python standard library;
-the tests additionally use `capstone` (`pip install -r requirements.txt`).
-
-    python build.py            # incremental build
-    python build.py --clean    # rebuild everything from the archive
-
-If `tools/unar/unar.exe` is missing, `tools/fetch_unar.py` downloads The Unarchiver's command-line
-tools and verifies their SHA-256 checksum (StuffIt compression needs `unar`).
-
-The build:
-
-1. Unpacks the StuffIt archive with `unar`, reads the AppleDouble resource fork and extracts the
-   PowerPC PEF code fork plus the course documents.
-2. Parses the PEF container (sections, pattern-expanded data, loader imports/relocations), decodes
-   all 60,173 PowerPC instructions, finds 423 functions, 18 switch tables, 256 import glue stubs and
-   the generic TVector call stub, and emits one C function per PowerPC function.
-3. Compiles the generated C with `runtime/` (PPC CPU state, import dispatch, QuickDraw incl.
-   PICT v1/v2, Window/Menu/Control/Dialog/TextEdit/List/Sound/File managers, Time/Event Manager,
-   memory/resources) and links `gophergolf.exe` as a Windows GUI executable.
-4. Copies the extracted courses into `GopherGolfData/courses`.
-
-## Testing
-
-    python -m unittest discover -s tests -v
-
-- `tests/test_all.py` checks the PEF analysis/function/import counts, verifies all code decodes
-  and cross-checks decodable instructions against capstone, verifies every import has a runtime
-  dispatch case, tests archive extraction and course copying, and runs scripted headless and
-  windowed game tests.
-- Headless runs cover startup/title/Order Form/main window rendering, opening and playing a
-  course (PICT separator/dialog rendering, swing scoring and Reset), persistent Preferences and
-  Controls edits, auxiliary dialogs (Gopher, Par, Max Strokes, Leader Board, Order Form) and the
-  shareware course editor/PICT v1 icon palette. They assert no fatal errors and no unsupported
-  graphics warnings.
-- A windowed run checks the native main window and menu bar, and another checks that the
-  executable is built for the Windows GUI subsystem.
-- `tests/unit_main.c` links against the full runtime and generated code to test PPC arithmetic
-  helpers, QuickDraw region operations, resource loading, PICT v1/v2 rendering (including the
-  PICT 131 patterned separator line and PICT 802 bitmap sheet), number conversion and Gestalt.
-
-Developer options: `--headless` (no window; deterministic virtual time), `--screen WxH`,
-`--data-dir DIR`, `--trace-traps` / `--trace-all` (log Toolbox calls to stderr),
-`--script FILE` (script commands: `wait TICKS`, `type TEXT`, `key NAME`, `keydown NAME`,
-`keyup NAME`, `cmd X`, `click X Y`, `mousedown X Y`, `mousemove X Y`, `mouseup`,
-`menu MENUID ITEM`, `close TITLE`, `resize TITLE W H`, `dumpwindows FILE`,
-`screenshot FILE.bmp`, `quit`).
-
-## Layout
-
-| Path | Contents |
-| --- | --- |
-| `recomp/` | StuffIt extraction, PEF loader/relocations, PowerPC decoder, function/switch/glue analysis, C emitter, layout constants |
-| `runtime/ppc.h`, `core.c` | PowerPC CPU state, PPC-to-Toolbox import dispatch, TVector/ProcPtr callbacks, startup |
-| `runtime/ppc_traps.c`, `ppc_custom.c` | Wrappers mapping all 256 imported Toolbox/MathLib symbols to shared trap implementations or PPC-specific helpers |
-| `runtime/qd*.c`, `wm.c`, `menu.c`, `control.c`, `dialog.c`, `te.c`, `list.c` | QuickDraw (1/32bpp, PICT v1/v2, patterns, regions, text), Window, Menu, Control, Dialog, TextEdit and List Managers |
-| `runtime/event.c`, `sound.c`, `file.c`, `misc.c`, `mm.c`, `rsrc.c`, `sane.c` | Events, Sound Manager, File Manager + CustomGetFile/PutFile, Time Manager, Desk Manager, memory/resources, SANE floating point |
-| `runtime/plat_win32.c` | Native windows, menu bar, input, clipboard, file dialogs, timing, screenshots and script runner |
-| `tests/` | Python test suite and C runtime unit tests |
-| `tools/` | `fetch_unar.py` (downloads/caches Unarchiver tools) |

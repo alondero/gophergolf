@@ -20,6 +20,7 @@ __pycache__/
 .opencode/
 strings*.txt
 CLAUDE.local.md
+game.local.toml
 
 # Buildmesh worktrees (local inputs are copied in via .worktreeinclude)
 .worktrees/
