@@ -8,7 +8,13 @@ import subprocess
 import unittest
 
 from centris.ppc.decode import decode
-from centris.testing import Harness, PpcRecompilerChecks, crop, pixel_counts, read_window_dump
+from centris.testing import (
+    Harness,
+    PpcRecompilerChecks,
+    crop,
+    pixel_counts,
+    read_window_dump,
+)
 
 H = Harness(__file__)
 ROOT = H.root
@@ -17,8 +23,6 @@ TEST_BUILD = os.path.join(H.build_dir, "test_runs")
 
 # Shared scripted path through the startup screens into the names dialog and a course.
 PRELUDE = [
-    "wait 5",          # startup dialogs
-    "click 424 303",   # initial color-depth dialog OK
     "wait 750",        # title screen: its progress bar runs for about 700 ticks
     "mousedown 320 300", "wait 5", "mouseup", "wait 5",  # click title screen
     "click 364 429",   # Order Form Cancel
@@ -106,7 +110,7 @@ class RuntimeUnitTest(unittest.TestCase):
         cls.exe = H.build_unit(os.path.join(ROOT, "tests", "unit_main.c"))
 
     def test_unit_suite(self):
-        r = subprocess.run([self.exe], capture_output=True, text=True, timeout=60, cwd=ROOT)
+        r = subprocess.run([self.exe], check=False, capture_output=True, text=True, timeout=60, cwd=ROOT)
         self.assertEqual(r.returncode, 0, r.stderr[-3000:])
         self.assertRegex(r.stderr, r"\d+ checks, 0 failures", "the suite stopped before its summary")
 
@@ -121,12 +125,27 @@ class GameTest(unittest.TestCase):
         self.assertNotIn("FATAL", r.stderr)
         self.assertNotIn("warning:", r.stderr)
 
+    def test_startup_reaches_title_and_order_form_without_colour_prompt_click(self):
+        title = shot_path("startup_no_colour_prompt_title")
+        order = shot_path("startup_no_colour_prompt_order")
+        r = run_script("startup_no_colour_prompt", [
+            "wait 750", f"screenshot {title}",
+            "mousedown 320 300", "wait 5", "mouseup", "wait 80", f"screenshot {order}", "quit",
+        ], data_dir=fresh_dir("startup_no_colour_prompt"))
+        self.assert_no_errors(r)
+        title_counts = pixel_counts(title)
+        self.assertGreater(title_counts.get(0x8484FF, 0), 10000)
+        self.assertGreater(title_counts.get(0x3939FF, 0), 5000)
+        order_counts = pixel_counts(order)
+        self.assertGreater(order_counts.get(0xFFFFFF, 0), 100000)
+        self.assertGreater(order_counts.get(0x00188429, 0) + order_counts.get(0x66CCFF, 0), 10000)
+
     def test_startup_title_order_form_and_main_window(self):
         title = shot_path("title")
         order = shot_path("order")
         main = shot_path("main")
         r = run_script("flow", [
-            "wait 5", "click 424 303", "wait 750", f"screenshot {title}",
+            "wait 750", f"screenshot {title}",
             "mousedown 320 300", "wait 5", "mouseup", "wait 80", f"screenshot {order}",
             "click 364 429", "wait 50", f"screenshot {main}", "quit",
         ], data_dir=fresh_dir("flow"))

@@ -25,8 +25,7 @@ against.
   picks the first extracted course automatically for repeatable tests.
 - The game is the original shareware/demo build: unregistered play allows the first three holes,
   shows the Order Form and registration dialogs, and disables saving games/course changes. Both
-  the "requires 8-bit color" dialog and the title/Order Form screens can be clicked through as on
-  the Mac.
+  the title and Order Form screens can be clicked through as on the Mac.
 - Default Mac controls are shown in **Game > Controls...** (click a key field to rebind it):
   `D`/`G` turn 90 degrees, `X`/`B` turn quickly, `C`/`V` turn slowly, `F` flips 180 degrees,
   `S` shows slopes, and Space (or Down) swings. The Command key is **Ctrl** for menu shortcuts.
@@ -96,7 +95,7 @@ tools for StuffIt archives on first use if they are not already cached in `centr
 
     .venv\Scripts\python -m unittest discover -s tests -p test_game.py -v
 
-The 15 tests in `tests/test_game.py` cover:
+The 16 tests in `tests/test_game.py` cover:
 
 - PowerPC recompiler checks: PEF analysis counts and all code decodes, import slots and glue,
   representative field decoding, functions covering the code section, agreement with capstone,
@@ -120,7 +119,7 @@ desktop and expect a focusable window.
 | --- | --- |
 | `centris/` | Git submodule: the generic static recompiler and Toolbox runtime |
 | `game.toml` | GopherGolf's Centris project settings: name, data folder, course files, window settings and hooks |
-| `hooks.c` | GopherGolf-specific headless Open Course choice (lists the five installed courses) |
+| `hooks.c` | GopherGolf-specific runtime policy: headless Open Course choice and windowed presentation |
 | `tests/test_game.py` | Python test suite: recompiler checks, extraction, runtime unit suite and scripted game runs |
 | `tests/unit_main.c` | C unit tests of the PowerPC runtime helpers, QuickDraw/PICT and regions |
 | `requirements.txt` | Python test dependency (`capstone`) |
