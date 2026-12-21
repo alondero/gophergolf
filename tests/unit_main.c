@@ -93,14 +93,22 @@ static void test_resources(void) {
     CHECK(h != 0 && deref(h) != 0);
 }
 
+static Surface test_screen_surface(void) {
+    Surface s = {display_draw_page(), display_row_bytes(), display_depth(), display_bounds(), qd_display_ctab()};
+    return s;
+}
+
 static uint32_t screen_rgb(int x, int y) {
-    return RD32(LAYOUT_SCREEN_BASE + (uint32_t)(y * SCREEN_W + x) * 4) & 0xFFFFFF;
+    Surface s = test_screen_surface();
+    return surf_get_rgb(&s, x, y);
 }
 
 static void fill_screen(uint32_t rgb) {
+    Surface s = test_screen_surface();
+    uint32_t raw = qd_rgb_to_raw(s.depth, s.ctab, rgb);
     for (int y = 0; y < SCREEN_H; y++)
         for (int x = 0; x < SCREEN_W; x++)
-            WR32(LAYOUT_SCREEN_BASE + (uint32_t)(y * SCREEN_W + x) * 4, rgb);
+            qd_surface_put_raw(&s, x, y, raw);
 }
 
 static uint32_t test_pixmap(uint32_t pixels, int row_bytes, Rect bounds, int depth) {

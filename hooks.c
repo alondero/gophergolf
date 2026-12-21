@@ -1,5 +1,6 @@
 /* GopherGolf: what the generic runtime cannot know about this game. */
 #include "runtime.h"
+#include "wm.h"
 
 /* A headless run has nobody to answer the Open Course dialog, so scripted tests get the first
  * course that was installed in the data folder. */
@@ -16,4 +17,15 @@ static int pick_course(char *out, int max) {
     return 0;
 }
 
-void gophergolf_init(void) { rt_headless_open_hook = pick_course; }
+/* GopherGolf's main window exactly fills the Mac screen below its menu bar, but it is still a
+ * document window: keeping it out of the runtime's borderless full-screen presentation preserves
+ * the native frame, menu bar and close button in windowed play. */
+static int never_fullscreen(uint32_t w) {
+    (void)w;
+    return 0;
+}
+
+void gophergolf_init(void) {
+    rt_headless_open_hook = pick_course;
+    wm_fullscreen_hook = never_fullscreen;
+}
