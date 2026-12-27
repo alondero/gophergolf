@@ -29,3 +29,4 @@ game.local.toml
 .devin/mcp_config.local.json
 bash.exe.stackdump
 *.stackdump
+/gophergolf
