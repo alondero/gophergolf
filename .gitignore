@@ -3,6 +3,7 @@ GopherGolf_3.11.sit
 *.sit
 *.rsrc
 build/
+dist/
 gophergolf.exe
 GopherGolfData/
 MacRogueData/

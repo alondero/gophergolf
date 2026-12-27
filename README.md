@@ -113,6 +113,21 @@ The 16 tests in `tests/test_game.py` cover:
 Headless runs use virtual time, so screenshots are reproducible. Windowed tests use the real
 desktop and expect a focusable window.
 
+## Releases
+
+The [releases page](https://github.com/alondero/gophergolf/releases) has source kits: this repository together with the
+Centris version it is tested against, in one `.zip`. A kit holds no part of GopherGolf, so there is no
+ready-made program to download. Unpack it, add your own `GopherGolf_3.11.sit` and follow the build steps
+above, skipping the `git` commands.
+
+Maintainers publish a kit with *Actions > Release > Run workflow*, which asks for a version tag such as `v1.0.0`.
+The workflow packs the committed files, then checks on Windows and Linux that the kit installs, that the
+runtime and hooks compile and that the build asks for the original game. It cannot run the game tests, so run those
+first.
+
+`python tools/package.py v1.0.0` packs a finished build for your own use. **That package contains the
+original game's code and data: do not share it.**
+
 ## Layout
 
 | Path | Contents |
@@ -122,6 +137,8 @@ desktop and expect a focusable window.
 | `hooks.c` | GopherGolf-specific runtime policy: headless Open Course choice and windowed presentation |
 | `tests/test_game.py` | Python test suite: recompiler checks, extraction, runtime unit suite and scripted game runs |
 | `tests/unit_main.c` | C unit tests of the PowerPC runtime helpers, QuickDraw/PICT and regions |
+| `tools/source_kit.py`, `tools/check_kit.py` | Pack the source kit for a release, and check it without the original game |
+| `tools/package.py` | Packs a finished build for your own use |
 | `requirements.txt` | Python test dependency (`capstone`) |
 
 ## Working in worktrees
@@ -146,3 +163,9 @@ desktop and expect a focusable window.
   Parallel worktrees therefore never share build output or save data.
 - `.gitattributes` pins LF line endings (CRLF for batch/PowerShell scripts) so parallel
   checkouts on Windows do not produce phantom diffs.
+
+## Licence
+
+The code in this repository is released under the MIT licence; see [LICENSE](LICENSE). The licence does not cover
+GopherGolf itself, which belongs to its owners and is not included. This project is not affiliated with or
+endorsed by them or by Apple Inc.
