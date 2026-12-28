@@ -4,6 +4,8 @@ GopherGolf_3.11.sit
 *.rsrc
 build/
 dist/
+*.apk
+*.keystore
 gophergolf.exe
 GopherGolfData/
 MacRogueData/
