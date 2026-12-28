@@ -27,3 +27,6 @@ address = 0x54B28
 expect = "4182008c"
 replace = "4800008c"
 comment = "the native port does not need to switch the host screen to 8-bit colour"
+
+[android]
+icon = "original"
