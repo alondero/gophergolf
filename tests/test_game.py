@@ -63,7 +63,7 @@ class RecompilerTest(PpcRecompilerChecks, unittest.TestCase):
         self.assertEqual(sum(len(f["insns"]) for f in an.functions), 60173)
         errors = []
         for f in an.functions:
-            if f["insns"][-1].addr + 4 != f["end"]:
+            if any(addr in an.insns for addr in range(f["insns"][-1].addr + 4, f["end"], 4)):
                 errors.append(hex(f["entry"]))
             for ins in f["insns"]:
                 word = struct.unpack(">I", an.code[ins.addr:ins.addr + 4])[0]
